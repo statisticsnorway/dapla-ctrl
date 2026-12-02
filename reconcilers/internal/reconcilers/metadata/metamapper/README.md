@@ -13,6 +13,7 @@ Each environment has independent configuration with environment prefixes. If a r
 | `test_entitlement_id`     | `prod_entitlement_id`     | Required PAM entitlement ID: 4-63 lowercase letters, digits or hyphens, starting with a letter                                  |
 | `test_principals`         | `prod_principals`         | Comma-separated IAM principal identifiers, e.g. `user:reader@example.com,group:readers@example.com`                             |
 | `test_role`               | `prod_role`               | Full IAM role name, e.g. `roles/storage.objectViewer`                                                                           |
+| `test_pam_principals_additional_roles` | `prod_pam_principals_additional_roles` | Optional comma-separated additional IAM roles granted to eligible principals on the team folder after successful entitlement reconciliation. Empty or unset grants no roles. |
 | `test_max_grant_duration` | `prod_max_grant_duration` | Go duration between `30m` and `168h`, e.g. `1h`                                                                                 |
 | `test_condition_template` | `prod_condition_template` | Go text template rendering an IAM CEL condition using `.TeamSlug` only                                                          |
 | `test_team_allowlist`     | `prod_team_allowlist`     | Optional comma-separated list of exact, case-sensitive team slugs. Empty or unset allows all Managed teams in that environment. |
