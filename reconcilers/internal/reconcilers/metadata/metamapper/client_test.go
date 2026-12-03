@@ -313,7 +313,14 @@ func (s *fakeFoldersServer) SetIamPolicy(_ context.Context, req *iampb.SetIamPol
 	return s.policy, nil
 }
 
-func TestEnsurePermissions_GrantsViewerRoleIdempotently(t *testing.T) {
+func TestEnsurePermissions_NoRoles(t *testing.T) {
+	client := &GooglePrivilegedAccessManager{}
+	if err := client.EnsurePermissions(t.Context(), "123", []string{"user:reader@example.com"}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnsurePermissions_GrantsConfiguredRolesIdempotently(t *testing.T) {
 	server := &fakeFoldersServer{policy: &iampb.Policy{}}
 	listener := bufconn.Listen(1024 * 1024)
 	grpcServer := grpc.NewServer()
@@ -336,15 +343,19 @@ func TestEnsurePermissions_GrantsViewerRoleIdempotently(t *testing.T) {
 	client := &GooglePrivilegedAccessManager{folders: folders}
 
 	principals := []string{"user:reader@example.com", "group:readers@example.com"}
+	roles := []string{"roles/privilegedaccessmanager.viewer", "roles/browser"}
 	for range 2 {
-		if err := client.EnsurePermissions(t.Context(), "123", principals); err != nil {
+		if err := client.EnsurePermissions(t.Context(), "123", principals, roles); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(server.setRequests) != 1 || server.setRequests[0].Resource != "folders/123" {
 		t.Fatalf("expected one SetIamPolicy on folders/123, got %+v", server.setRequests)
 	}
-	want := &iampb.Policy{Bindings: []*iampb.Binding{{Role: "roles/privilegedaccessmanager.viewer", Members: principals}}}
+	want := &iampb.Policy{Bindings: []*iampb.Binding{
+		{Role: roles[0], Members: principals},
+		{Role: roles[1], Members: principals},
+	}}
 	if diff := cmp.Diff(want, server.policy, protocmp.Transform()); diff != "" {
 		t.Fatalf("unexpected policy (-want +got):\n%s", diff)
 	}

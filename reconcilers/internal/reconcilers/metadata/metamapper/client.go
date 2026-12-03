@@ -29,11 +29,9 @@ func validateEntitlementID(id string) error {
 	return nil
 }
 
-const pamViewerRole = "roles/privilegedaccessmanager.viewer"
-
 type PrivilegedAccessManager interface {
 	EnsureEntitlement(ctx context.Context, folderID, entitlementID, role, conditionExpression string, principals []string, maxGrantDuration time.Duration) error
-	EnsurePermissions(ctx context.Context, folderID string, principals []string) error
+	EnsurePermissions(ctx context.Context, folderID string, principals, roles []string) error
 }
 
 type GooglePrivilegedAccessManager struct {
@@ -41,14 +39,16 @@ type GooglePrivilegedAccessManager struct {
 	folders *resourcemanager.FoldersClient
 }
 
-// In order for principals to be able to create grants against the entitlements created in this reconciler,
-// they need access to view entitlements and grants.
-func (g *GooglePrivilegedAccessManager) EnsurePermissions(ctx context.Context, folderID string, principals []string) error {
+// EnsurePermissions grants the configured additional roles to eligible principals on the team folder.
+func (g *GooglePrivilegedAccessManager) EnsurePermissions(ctx context.Context, folderID string, principals, roles []string) error {
+	if len(roles) == 0 {
+		return nil
+	}
 	if g.folders == nil {
 		return fmt.Errorf("folders client is not configured")
 	}
 	return google.EnsureRolesBindingFunc(ctx, g.folders, "folders/"+folderID,
-		[]string{pamViewerRole},
+		roles,
 		func(b *iampb.Binding) (modified bool) {
 			for _, principal := range principals {
 				if slices.Contains(b.Members, principal) {

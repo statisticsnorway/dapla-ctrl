@@ -19,12 +19,13 @@ import (
 const (
 	reconcilerName = "metadata:metamapper:pam"
 
-	configRoleKey              = "role"
-	configPrincipalsKey        = "principals"
-	configMaxGrantDurationKey  = "max_grant_duration"
-	configConditionTemplateKey = "condition_template"
-	configTeamAllowlistKey     = "team_allowlist"
-	configEntitlementIDKey     = "entitlement_id"
+	configRoleKey                         = "role"
+	configPrincipalsKey                   = "principals"
+	configPAMPrincipalsAdditionalRolesKey = "pam_principals_additional_roles"
+	configMaxGrantDurationKey             = "max_grant_duration"
+	configConditionTemplateKey            = "condition_template"
+	configTeamAllowlistKey                = "team_allowlist"
+	configEntitlementIDKey                = "entitlement_id"
 )
 
 type Config struct {
@@ -32,12 +33,13 @@ type Config struct {
 }
 
 type pamConfig struct {
-	EntitlementID     string
-	Principals        []string
-	Role              string
-	MaxGrantDuration  time.Duration
-	ConditionTemplate *template.Template
-	TeamAllowlist     []string
+	EntitlementID                string
+	Principals                   []string
+	PAMPrincipalsAdditionalRoles []string
+	Role                         string
+	MaxGrantDuration             time.Duration
+	ConditionTemplate            *template.Template
+	TeamAllowlist                []string
 }
 
 func (c pamConfig) configured() bool {
@@ -68,6 +70,11 @@ func (c pamConfig) validate() error {
 	for _, principal := range c.Principals {
 		if strings.TrimSpace(principal) == "" {
 			return fmt.Errorf("PAM principals must not contain empty entries")
+		}
+	}
+	for _, role := range c.PAMPrincipalsAdditionalRoles {
+		if strings.TrimSpace(role) == "" {
+			return fmt.Errorf("PAM principals additional roles must not contain empty entries")
 		}
 	}
 	if c.MaxGrantDuration != 0 && (c.MaxGrantDuration < 30*time.Minute || c.MaxGrantDuration > 168*time.Hour) {
@@ -133,6 +140,12 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 				Key:         configPrincipalsKey,
 				DisplayName: "Managed team folder eligible principals",
 				Description: "Comma-separated IAM principal identifiers eligible to request access.",
+				Secret:      false,
+			},
+			{
+				Key:         configPAMPrincipalsAdditionalRolesKey,
+				DisplayName: "Managed team folder PAM principals additional roles",
+				Description: "Comma-separated additional IAM roles granted to eligible principals on the team folder. Empty or unset grants no roles.",
 				Secret:      false,
 			},
 			{
@@ -208,7 +221,7 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		if err := r.client.EnsureEntitlement(ctx, folderID, policy.EntitlementID, policy.Role, conditionExpression, policy.Principals, policy.MaxGrantDuration); err != nil {
 			return fmt.Errorf("reconcile PAM entitlement for folder %q in env %q: %w", folderID, env, err)
 		}
-		if err := r.client.EnsurePermissions(ctx, folderID, policy.Principals); err != nil {
+		if err := r.client.EnsurePermissions(ctx, folderID, policy.Principals, policy.PAMPrincipalsAdditionalRoles); err != nil {
 			return fmt.Errorf("reconcile PAM permissions for folder %q in env %q: %w", folderID, env, err)
 		}
 	}
@@ -243,6 +256,8 @@ func (r *reconciler) getConfig(ctx context.Context, client *apiclient.APIClient)
 				cfg.Role = value
 			case configPrincipalsKey:
 				cfg.Principals = parseCommaSeparatedList(value)
+			case configPAMPrincipalsAdditionalRolesKey:
+				cfg.PAMPrincipalsAdditionalRoles = parseCommaSeparatedList(value)
 			case configMaxGrantDurationKey:
 				if value != "" {
 					cfg.MaxGrantDuration, err = time.ParseDuration(value)

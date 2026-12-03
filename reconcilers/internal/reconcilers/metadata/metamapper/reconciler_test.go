@@ -104,6 +104,7 @@ type entitlementCall struct {
 type permissionsCall struct {
 	folderID   string
 	principals []string
+	roles      []string
 }
 
 type fakePrivilegedAccessManager struct {
@@ -117,8 +118,8 @@ func (f *fakePrivilegedAccessManager) EnsureEntitlement(_ context.Context, folde
 	return f.err
 }
 
-func (f *fakePrivilegedAccessManager) EnsurePermissions(_ context.Context, folderID string, principals []string) error {
-	f.permissionsCalls = append(f.permissionsCalls, permissionsCall{folderID, principals})
+func (f *fakePrivilegedAccessManager) EnsurePermissions(_ context.Context, folderID string, principals, roles []string) error {
+	f.permissionsCalls = append(f.permissionsCalls, permissionsCall{folderID, principals, roles})
 	return nil
 }
 
@@ -145,6 +146,7 @@ func TestReconcile_IndependentEnvironmentConfiguration(t *testing.T) {
 	server.config["prod_entitlement_id"] = " prod-bucket-read "
 	server.config["prod_role"] = " roles/storage.objectAdmin "
 	server.config["prod_principals"] = " group:prod@example.com, user:admin@example.com "
+	server.config["prod_pam_principals_additional_roles"] = " roles/privilegedaccessmanager.viewer, roles/browser "
 	server.config["prod_max_grant_duration"] = " 2h "
 	server.config["prod_condition_template"] = `resource.name.startsWith("{{.TeamSlug}}-prod")`
 	server.config["prod_team_allowlist"] = "my-team"
@@ -163,8 +165,8 @@ func TestReconcile_IndependentEnvironmentConfiguration(t *testing.T) {
 		keys = append(keys, spec.Key)
 	}
 	if !slices.Equal(keys, []string{
-		"test_entitlement_id", "test_role", "test_principals", "test_max_grant_duration", "test_condition_template", "test_team_allowlist",
-		"prod_entitlement_id", "prod_role", "prod_principals", "prod_max_grant_duration", "prod_condition_template", "prod_team_allowlist",
+		"test_entitlement_id", "test_role", "test_principals", "test_pam_principals_additional_roles", "test_max_grant_duration", "test_condition_template", "test_team_allowlist",
+		"prod_entitlement_id", "prod_role", "prod_principals", "prod_pam_principals_additional_roles", "prod_max_grant_duration", "prod_condition_template", "prod_team_allowlist",
 	}) {
 		t.Fatalf("unexpected API configuration keys: %v", keys)
 	}
@@ -187,6 +189,15 @@ func TestReconcile_IndependentEnvironmentConfiguration(t *testing.T) {
 		!slices.Equal(prod.principals, []string{"group:prod@example.com", "user:admin@example.com"}) ||
 		prod.conditionExpression != `resource.name.startsWith("my-team-prod")` {
 		t.Fatalf("unexpected PROD policy: %+v", prod)
+	}
+	if len(pam.permissionsCalls) != 2 ||
+		pam.permissionsCalls[0].folderID != "100" ||
+		!slices.Equal(pam.permissionsCalls[0].principals, test.principals) ||
+		len(pam.permissionsCalls[0].roles) != 0 ||
+		pam.permissionsCalls[1].folderID != "200" ||
+		!slices.Equal(pam.permissionsCalls[1].principals, prod.principals) ||
+		!slices.Equal(pam.permissionsCalls[1].roles, []string{"roles/privilegedaccessmanager.viewer", "roles/browser"}) {
+		t.Fatalf("unexpected per-environment permissions: %+v", pam.permissionsCalls)
 	}
 	server.config["test_team_allowlist"] = "another-team"
 	server.config["prod_role"] = "roles/storage.objectViewer"
@@ -251,6 +262,8 @@ func TestReconcile_EnvironmentPolicyValidation(t *testing.T) {
 		"blank users":       {key: "test_principals", value: " ", wantSkip: true},
 		"blank condition":   {key: "test_condition_template", value: " ", wantSkip: true},
 		"empty user entry":  {key: "test_principals", value: "user:a@example.com,", wantErr: "principals must not contain empty entries"},
+		"empty perm role":   {key: "test_pam_principals_additional_roles", value: "roles/browser, ", wantErr: "principals additional roles must not contain empty entries"},
+		"empty perm roles":  {key: "test_pam_principals_additional_roles", value: ",", wantErr: "principals additional roles must not contain empty entries"},
 		"invalid duration":  {key: "test_max_grant_duration", value: "one hour", wantErr: "invalid duration"},
 		"too short":         {key: "test_max_grant_duration", value: "29m59s", wantErr: "between 30m and 168h"},
 		"negative":          {key: "test_max_grant_duration", value: "-1h", wantErr: "between 30m and 168h"},
@@ -384,6 +397,7 @@ func TestReconcile_FailuresAndManagedGating(t *testing.T) {
 
 func TestReconcile_EnsuresPermissionsAfterEntitlement(t *testing.T) {
 	server := newFakeGcpTeamResourcesServer()
+	server.config["test_pam_principals_additional_roles"] = " \t "
 	server.folders["my-team/TEST"] = &protoapi.GcpTeamFolder{FolderId: "100"}
 	pam := &fakePrivilegedAccessManager{}
 	r, err := metamapper.New(t.Context(), metamapper.Config{Environments: []string{"TEST"}}, nil, metamapper.WithPrivilegedAccessManager(pam))
@@ -393,7 +407,9 @@ func TestReconcile_EnsuresPermissionsAfterEntitlement(t *testing.T) {
 	if err := r.Reconcile(t.Context(), startFakeGrpcServer(t, server), &protoapi.Team{Slug: "my-team", IsManaged: true}, logrus.New()); err != nil {
 		t.Fatal(err)
 	}
-	if len(pam.permissionsCalls) != 1 || pam.permissionsCalls[0].folderID != "100" || !slices.Equal(pam.permissionsCalls[0].principals, []string{"user:reader@example.com"}) {
+	if len(pam.permissionsCalls) != 1 || pam.permissionsCalls[0].folderID != "100" ||
+		!slices.Equal(pam.permissionsCalls[0].principals, []string{"user:reader@example.com"}) ||
+		len(pam.permissionsCalls[0].roles) != 0 {
 		t.Fatalf("unexpected permissions calls: %+v", pam.permissionsCalls)
 	}
 }
