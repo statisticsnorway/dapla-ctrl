@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	budgets "cloud.google.com/go/billing/budgets/apiv1"
 	"cloud.google.com/go/billing/budgets/apiv1/budgetspb"
@@ -16,6 +17,7 @@ import (
 	"cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	serviceusage "cloud.google.com/go/serviceusage/apiv1"
 	"cloud.google.com/go/serviceusage/apiv1/serviceusagepb"
+	"github.com/googleapis/gax-go/v2"
 	"github.com/sirupsen/logrus"
 	"github.com/statisticsnorway/dapla-ctrl/api/pkg/apiclient"
 	iter "github.com/statisticsnorway/dapla-ctrl/api/pkg/apiclient/iterator"
@@ -522,7 +524,15 @@ func getExistingAIBudgetNotificationChannels(ctx context.Context, ncClient *moni
 }
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {
-	it := budgetClient.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: r.AIBudgetBillingAccount, Scope: "projects/" + projectId})
+	// ListBudgets runs once per team, so a full resync hits the per-minute read quota. Back off until the quota refills.
+	retry := gax.WithRetry(func() gax.Retryer {
+		return gax.OnCodes([]codes.Code{codes.ResourceExhausted, codes.Unavailable, codes.DeadlineExceeded}, gax.Backoff{
+			Initial:    time.Second,
+			Max:        30 * time.Second,
+			Multiplier: 2,
+		})
+	})
+	it := budgetClient.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: r.AIBudgetBillingAccount, Scope: "projects/" + projectId}, retry, gax.WithTimeout(2*time.Minute))
 	for budget, err := range it.All() {
 		if err != nil {
 			return nil, fmt.Errorf("list AI budgets: %w", err)
