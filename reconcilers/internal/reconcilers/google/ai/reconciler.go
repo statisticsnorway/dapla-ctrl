@@ -149,8 +149,23 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		return fmt.Errorf("error getting reconciler config: %w", err)
 	}
 
+	aiFeature, err := client.Teams().HasFeature(ctx, &protoapi.HasFeatureRequest{
+		Slug: daplaTeam.Slug,
+		Feature: &protoapi.Feature{
+			Name: "ai",
+			Env:  environment,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	aiFeatureIsEnabled := aiFeature.HasFeature
+
 	// Only reconcile managed teams
 	if !daplaTeam.IsManaged {
+		if aiFeatureIsEnabled {
+			log.Warn("reconciling self-managed team: cannot enable AI feature")
+		}
 		return nil
 	}
 
@@ -173,17 +188,6 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		return err
 	}
 
-	aiFeature, err := client.Teams().HasFeature(ctx, &protoapi.HasFeatureRequest{
-		Slug: daplaTeam.Slug,
-		Feature: &protoapi.Feature{
-			Name: "ai",
-			Env:  environment,
-		},
-	})
-	if err != nil {
-		return err
-	}
-	aiFeatureIsEnabled := aiFeature.HasFeature
 	vertexAIEnabled, err := isVertexAIEnabled(ctx, r.GoogleServices.ServiceUsage, projectID)
 	if err != nil {
 		return err
