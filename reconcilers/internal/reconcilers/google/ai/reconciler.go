@@ -524,7 +524,7 @@ func getExistingAIBudgetNotificationChannels(ctx context.Context, ncClient *moni
 }
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {
-	// ListBudgets runs once per team, so a full resync hits the per-minute read quota. Back off until the quota refills.
+	// NOTE: ListBudgets API is flaky so we have some retry logic
 	retry := gax.WithRetry(func() gax.Retryer {
 		return gax.OnCodes([]codes.Code{codes.ResourceExhausted, codes.Unavailable, codes.DeadlineExceeded}, gax.Backoff{
 			Initial:    time.Second,
