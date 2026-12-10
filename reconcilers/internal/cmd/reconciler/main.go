@@ -219,7 +219,7 @@ func run(ctx context.Context, cfg *config.Config, log logrus.FieldLogger) error 
 		return nil
 	})
 
-	if err = reconcilerManager.SyncAllTeams(ctx, time.Minute*30); err != nil {
+	if err = reconcilerManager.SyncAllTeams(ctx, time.Hour*4); err != nil {
 		return fmt.Errorf("error when syncing all teams: %w", err)
 	}
 	log.WithField("duration", time.Since(start).String()).Debug("Synced all teams")

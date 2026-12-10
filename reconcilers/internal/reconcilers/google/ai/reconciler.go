@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	budgets "cloud.google.com/go/billing/budgets/apiv1"
 	"cloud.google.com/go/billing/budgets/apiv1/budgetspb"
@@ -16,6 +17,7 @@ import (
 	"cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	serviceusage "cloud.google.com/go/serviceusage/apiv1"
 	"cloud.google.com/go/serviceusage/apiv1/serviceusagepb"
+	"github.com/googleapis/gax-go/v2"
 	"github.com/sirupsen/logrus"
 	"github.com/statisticsnorway/dapla-ctrl/api/pkg/apiclient"
 	iter "github.com/statisticsnorway/dapla-ctrl/api/pkg/apiclient/iterator"
@@ -149,8 +151,23 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		return fmt.Errorf("error getting reconciler config: %w", err)
 	}
 
+	aiFeature, err := client.Teams().HasFeature(ctx, &protoapi.HasFeatureRequest{
+		Slug: daplaTeam.Slug,
+		Feature: &protoapi.Feature{
+			Name: "ai",
+			Env:  environment,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	aiFeatureIsEnabled := aiFeature.HasFeature
+
 	// Only reconcile managed teams
 	if !daplaTeam.IsManaged {
+		if aiFeatureIsEnabled {
+			log.Warn("reconciling self-managed team: cannot enable AI feature")
+		}
 		return nil
 	}
 
@@ -173,17 +190,6 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		return err
 	}
 
-	aiFeature, err := client.Teams().HasFeature(ctx, &protoapi.HasFeatureRequest{
-		Slug: daplaTeam.Slug,
-		Feature: &protoapi.Feature{
-			Name: "ai",
-			Env:  environment,
-		},
-	})
-	if err != nil {
-		return err
-	}
-	aiFeatureIsEnabled := aiFeature.HasFeature
 	vertexAIEnabled, err := isVertexAIEnabled(ctx, r.GoogleServices.ServiceUsage, projectID)
 	if err != nil {
 		return err
@@ -518,7 +524,15 @@ func getExistingAIBudgetNotificationChannels(ctx context.Context, ncClient *moni
 }
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {
-	it := budgetClient.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: r.AIBudgetBillingAccount, Scope: "projects/" + projectId})
+	// NOTE: ListBudgets API is flaky so we have some retry logic
+	retry := gax.WithRetry(func() gax.Retryer {
+		return gax.OnCodes([]codes.Code{codes.ResourceExhausted, codes.Unavailable, codes.DeadlineExceeded}, gax.Backoff{
+			Initial:    time.Second,
+			Max:        30 * time.Second,
+			Multiplier: 2,
+		})
+	})
+	it := budgetClient.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: r.AIBudgetBillingAccount, Scope: "projects/" + projectId}, retry, gax.WithTimeout(2*time.Minute))
 	for budget, err := range it.All() {
 		if err != nil {
 			return nil, fmt.Errorf("list AI budgets: %w", err)
