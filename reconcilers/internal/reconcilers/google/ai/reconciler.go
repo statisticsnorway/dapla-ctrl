@@ -74,7 +74,7 @@ func New(ctx context.Context, services *google.Services, opts ...optFunc) (recon
 
 	r.AIBudgetNotificationName = "Vertex AI budget notification channel"
 	r.AIBudgetDeveloperBillingGroup = "group:dapla-stat-developers@groups.ssb.no"
-	r.AIMonthlyBudgetLimitPerDeveloper = 25 
+	r.AIMonthlyBudgetLimitPerDeveloper = 25
 	// For SAs in the test environment
 	r.GroupSANameTemplate = "developers@dapla-group-sa-t-57.iam.gserviceaccount.com"
 
@@ -125,6 +125,12 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 				Key:         aiBudgetDevelopersBillingGroupKey,
 				DisplayName: "AI Budget Developers Billing Group",
 				Description: "Group to send all notifications to (owners of the AI feature)",
+				Secret:      false,
+			},
+			{
+				Key:         aiMonthlyBudgetLimitPerDeveloperKey,
+				DisplayName: "AI Monthly Budget Per Developer",
+				Description: "The monthly limits per developer used for budget notifications.",
 				Secret:      false,
 			},
 			{
