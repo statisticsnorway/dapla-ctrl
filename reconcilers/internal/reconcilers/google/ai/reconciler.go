@@ -130,7 +130,7 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 			{
 				Key:         aiMonthlyBudgetLimitPerDeveloperKey,
 				DisplayName: "AI Monthly Budget Per Developer",
-				Description: "The monthly limits per developer used for budget notifications.",
+				Description: "The monthly budget limit per developer in euros.",
 				Secret:      false,
 			},
 			{
