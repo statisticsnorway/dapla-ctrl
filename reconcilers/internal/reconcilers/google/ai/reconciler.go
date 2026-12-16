@@ -386,6 +386,9 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			if err != nil {
 				return fmt.Errorf("invalid int %q: %w", c.Value, err)
 			}
+			if (value <= 0) {
+				return fmt.Errorf("value must be positive")
+			}
 			r.AIMonthlyBudgetLimitPerDeveloper = value
 		case groupSANameTemplateKey:
 			r.GroupSANameTemplate = c.Value
