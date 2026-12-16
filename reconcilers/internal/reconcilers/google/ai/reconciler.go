@@ -382,7 +382,7 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 		case aiBudgetBillingAccountKey:
 			r.AIBudgetBillingAccount = c.Value
 		case aiMonthlyBudgetLimitPerDeveloperKey:
-			value, err := strconv.ParseInt(c.Value, 0, 64)
+			value, err := strconv.ParseInt(c.Value, 10, 64)
 			if err != nil {
 				return fmt.Errorf("invalid int %q: %w", c.Value, err)
 			}
