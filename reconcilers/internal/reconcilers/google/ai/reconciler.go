@@ -381,6 +381,12 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			r.AIBudgetNotificationName = c.Value
 		case aiBudgetBillingAccountKey:
 			r.AIBudgetBillingAccount = c.Value
+		case aiMonthlyBudgetLimitPerDeveloperKey:
+			value, err := strconv.ParseInt(c.Value, 0, 64)
+			if err != nil {
+				return fmt.Errorf("invalid int %q: %w", c.Value, err)
+			}
+			r.AIMonthlyBudgetLimitPerDeveloper = value
 		case groupSANameTemplateKey:
 			r.GroupSANameTemplate = c.Value
 		case aiBudgetDevelopersBillingGroupKey:
