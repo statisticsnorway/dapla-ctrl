@@ -130,7 +130,7 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 			{
 				Key:         aiMonthlyBudgetLimitPerDeveloperKey,
 				DisplayName: "AI Monthly Budget Per Developer",
-				Description: "The monthly budget limit per developer in euros.",
+				Description: "The monthly budget limit per developer in euros, as a positive whole number.",
 				Secret:      false,
 			},
 			{
@@ -386,7 +386,7 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			if err != nil {
 				return fmt.Errorf("invalid int %q: %w", c.Value, err)
 			}
-			if (value <= 0) {
+			if value <= 0 {
 				return fmt.Errorf("value must be positive")
 			}
 			r.AIMonthlyBudgetLimitPerDeveloper = value
