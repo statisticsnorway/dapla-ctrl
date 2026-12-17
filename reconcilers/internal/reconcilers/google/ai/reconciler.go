@@ -41,26 +41,26 @@ const (
 	vertexAIServiceName       = "services/C7E2-9256-1C43"
 	environment               = "test"
 
-	aiPlatformUserRoleKey               = "ai_platform_user_role"
-	aiBudgetThresholdsKey               = "ai_budget_thresholds"
-	aiBudgetBillingAccountKey           = "ai_budget_billing_account"
-	aiBudgetNotificationChannelNameKey  = "ai_budget_notification_channel_name"
-	aiBudgetDevelopersBillingGroupKey   = "ai_budget_developers_billing_group"
-	aiMonthlyBudgetLimitPerDeveloperKey = "ai_monthly_budget_limit_per_developer"
-	groupSANameTemplateKey              = "group_sa_name_template"
-	allowlistKey                        = "team_allowlist"
+	aiPlatformUserRoleKey              = "ai_platform_user_role"
+	aiBudgetThresholdsKey              = "ai_budget_thresholds"
+	aiBudgetBillingAccountKey          = "ai_budget_billing_account"
+	aiBudgetNotificationChannelNameKey = "ai_budget_notification_channel_name"
+	aiBudgetDevelopersBillingGroupKey  = "ai_budget_developers_billing_group"
+	aiMonthlyBudgetPerDeveloperKey     = "ai_monthly_budget_per_developer"
+	groupSANameTemplateKey             = "group_sa_name_template"
+	allowlistKey                       = "team_allowlist"
 )
 
 type reconciler struct {
-	AIPlatformUserRole               string
-	GroupSANameTemplate              string
-	AIBudgetBillingAccount           string
-	AIBudgetThresholds               []float64
-	AIBudgetNotificationName         string
-	AIBudgetDeveloperBillingGroup    string
-	AIMonthlyBudgetLimitPerDeveloper int64
-	GoogleServices                   *google.Services
-	TeamAllowList                    []string
+	AIPlatformUserRole            string
+	GroupSANameTemplate           string
+	AIBudgetBillingAccount        string
+	AIBudgetThresholds            []float64
+	AIBudgetNotificationName      string
+	AIBudgetDeveloperBillingGroup string
+	AIMonthlyBudgetPerDeveloper   int64
+	GoogleServices                *google.Services
+	TeamAllowList                 []string
 }
 
 type optFunc func(*reconciler) error
@@ -74,7 +74,7 @@ func New(ctx context.Context, services *google.Services, opts ...optFunc) (recon
 
 	r.AIBudgetNotificationName = "Vertex AI budget notification channel"
 	r.AIBudgetDeveloperBillingGroup = "group:dapla-stat-developers@groups.ssb.no"
-	r.AIMonthlyBudgetLimitPerDeveloper = 25
+	r.AIMonthlyBudgetPerDeveloper = 25
 	// For SAs in the test environment
 	r.GroupSANameTemplate = "developers@dapla-group-sa-t-57.iam.gserviceaccount.com"
 
@@ -128,7 +128,7 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 				Secret:      false,
 			},
 			{
-				Key:         aiMonthlyBudgetLimitPerDeveloperKey,
+				Key:         aiMonthlyBudgetPerDeveloperKey,
 				DisplayName: "AI Monthly Budget Per Developer",
 				Description: "The monthly budget limit per developer in euros, as a positive whole number.",
 				Secret:      false,
@@ -381,7 +381,7 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			r.AIBudgetNotificationName = c.Value
 		case aiBudgetBillingAccountKey:
 			r.AIBudgetBillingAccount = c.Value
-		case aiMonthlyBudgetLimitPerDeveloperKey:
+		case aiMonthlyBudgetPerDeveloperKey:
 			value, err := strconv.ParseInt(c.Value, 10, 64)
 			if err != nil {
 				return fmt.Errorf("invalid int %q: %w", c.Value, err)
@@ -389,7 +389,7 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			if value <= 0 {
 				return fmt.Errorf("value must be positive")
 			}
-			r.AIMonthlyBudgetLimitPerDeveloper = value
+			r.AIMonthlyBudgetPerDeveloper = value
 		case groupSANameTemplateKey:
 			r.GroupSANameTemplate = c.Value
 		case aiBudgetDevelopersBillingGroupKey:
@@ -438,7 +438,7 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 	}
 
 	// (developers * limit per developer) EUR per month
-	monthlyBudgetLimit := int64(len(teamDevelopers)) * r.AIMonthlyBudgetLimitPerDeveloper
+	monthlyBudgetLimit := int64(len(teamDevelopers)) * r.AIMonthlyBudgetPerDeveloper
 
 	budget := r.getAIBudget(daplaTeamSlug, strings.TrimPrefix(project.Name, "projects/"), monthlyBudgetLimit, notificationChannelNames)
 	if existingBudget == nil {
