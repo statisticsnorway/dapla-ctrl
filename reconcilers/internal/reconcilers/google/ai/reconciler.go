@@ -437,7 +437,7 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return err
 	}
 
-	// (developers * limit per developer) EUR per month
+	// (developers * budget per developer) EUR per month
 	monthlyBudgetLimit := int64(len(teamDevelopers)) * r.AIMonthlyBudgetPerDeveloper
 
 	budget := r.getAIBudget(daplaTeamSlug, strings.TrimPrefix(project.Name, "projects/"), monthlyBudgetLimit, notificationChannelNames)
