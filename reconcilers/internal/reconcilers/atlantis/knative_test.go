@@ -1,6 +1,7 @@
 package atlantis
 
 import (
+	_ "embed"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,22 +15,8 @@ import (
 	"knative.dev/serving/pkg/client/clientset/versioned/fake"
 )
 
-const testTemplate = `
-apiVersion: serving.knative.dev/v1
-kind: Service
-metadata:
-  name: {{ .Name }}
-spec:
-  template:
-    spec:
-      containers:
-      - env:
-        - name: ATLANTIS_REPO_ALLOWLIST
-          value: {{ .RepoAllowList }}
-        - name: ATLANTIS_ATLANTIS_URL
-          value: https://{{ .Name }}.example.com
-        image: {{ .Image }}
-`
+//go:embed defaultservice.yaml.gotmpl
+var testTemplate string
 
 func TestReconcileKnativeService(t *testing.T) {
 	log := logrus.New()
@@ -51,7 +38,8 @@ func TestReconcileKnativeService(t *testing.T) {
 		knServices: fakeServing,
 
 		config: reconcilerConfig{
-			AtlantisImage: "atlantis:v0",
+			AtlantisImage:      "atlantis:v0",
+			AtlantisBaseDomain: "example.com",
 		},
 
 		knativeServiceTemplate: tpl,
@@ -145,6 +133,34 @@ func TestReconcileKnativeService(t *testing.T) {
 			t.Fatal(err)
 		} else if diff != "" {
 			t.Fatalf("diff between original and reconciled altered version: %v", diff)
+		}
+	})
+
+	t.Run("extra env variables are added to the container", func(t *testing.T) {
+		r.config.AtlantisExtraEnvVars = map[string]string{"ABC": "DEF"}
+
+		if err := r.reconcileKnativeService(t.Context(), atlantisName, namespace, repoAllowList, "", nil, log); err != nil {
+			t.Fatal(err)
+		}
+
+		knsvc, err := fakeServing.Services(namespace).Get(t.Context(), atlantisName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		envVars := knsvc.Spec.Template.Spec.Containers[0].Env
+
+		if !slices.ContainsFunc(envVars, func(e corev1.EnvVar) bool {
+			if e.Name != "ABC" {
+				return false
+			}
+
+			if e.Value != "DEF" {
+				t.Fatalf("incorrect env var, got ABC=%q (expected DEF)", e.Value)
+			}
+
+			return true
+		}) {
+			t.Fatal("container does not have the supplied extra env var")
 		}
 	})
 
