@@ -38,17 +38,22 @@ const (
 
 	wiAnnotationKey = "iam.gke.io/gcp-service-account"
 
-	namespaceConfigKey           = "namespace"
-	atlantisProjectConfigKey     = "atlantis_project"
-	atlantisBaseDomainConfigKey  = "atlantis_base_domain"
-	atlantisImageConfigKey       = "atlantis_image"
-	memberGroupsConfigKey        = "member_groups"
-	managerGroupsConfigKey       = "manager_groups"
+	atlantisNamespaceConfigKey    = "namespace"
+	atlantisProjectConfigKey      = "atlantis_project"
+	atlantisBaseDomainConfigKey   = "atlantis_base_domain"
+	atlantisImageConfigKey        = "atlantis_image"
+	atlantisExtraEnvVarsConfigKey = "atlantis_extra_env_vars"
+
+	memberGroupsConfigKey  = "member_groups"
+	managerGroupsConfigKey = "manager_groups"
+
 	clusterResourceNameConfigKey = "cluster_resource_name"
 	tfStateProjectsConfigKey     = "tfstate_projects"
 	githubAppIdConfigKey         = "github_app_id"
-	logKubeDiffsConfigKey        = "log_kubernetes_diffs"
-	artifactRegistryPrefixKey    = "artifact_registry_prefix"
+
+	logKubeDiffsConfigKey = "log_kubernetes_diffs"
+
+	artifactRegistryPrefixKey = "artifact_registry_prefix"
 )
 
 type groupRole string
@@ -90,10 +95,11 @@ type reconcilerConfig struct {
 	MemberGroups  []string
 	ManagerGroups []string
 
-	AtlantisProject    string
-	AtlantisImage      string
-	AtlantisNamespace  string
-	AtlantisBaseDomain string
+	AtlantisProject      string
+	AtlantisImage        string
+	AtlantisNamespace    string
+	AtlantisBaseDomain   string
+	AtlantisExtraEnvVars map[string]string
 
 	GithubAppId string
 
@@ -145,7 +151,7 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 		MemberAware: true,
 		Config: []*protoapi.ReconcilerConfigSpec{
 			{
-				Key:         namespaceConfigKey,
+				Key:         atlantisNamespaceConfigKey,
 				DisplayName: "Namespace",
 				Description: "The namespace where the atlantis resources should be deployed",
 			},
@@ -163,6 +169,11 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 				Key:         atlantisImageConfigKey,
 				DisplayName: "Atlantis OCI image",
 				Description: "Image and tag to use for atlantis instances by default",
+			},
+			{
+				Key:         atlantisExtraEnvVarsConfigKey,
+				DisplayName: "Atlantis Extra Environment Variables",
+				Description: "Environment variables to supply to the Atlantis container, format KEY=value,KEY2=value2",
 			},
 			{
 				Key:         memberGroupsConfigKey,
@@ -297,12 +308,27 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 
 	for _, c := range config.Nodes {
 		switch c.Key {
-		case namespaceConfigKey:
+		case atlantisNamespaceConfigKey:
 			rc.AtlantisNamespace = c.Value
 		case atlantisProjectConfigKey:
 			rc.AtlantisProject = c.Value
 		case atlantisImageConfigKey:
 			rc.AtlantisImage = c.Value
+		case atlantisExtraEnvVarsConfigKey:
+			value := strings.TrimSpace(c.Value)
+			if c.Value == "" {
+				rc.AtlantisExtraEnvVars = make(map[string]string)
+				continue
+			}
+			pairs := strings.Split(value, ",")
+			rc.AtlantisExtraEnvVars = make(map[string]string, len(pairs))
+			for _, pair := range pairs {
+				parts := strings.Split(strings.TrimSpace(pair), "=")
+				if len(parts) != 2 {
+					return fmt.Errorf("invalid extra env config part, should only contain one = delimiting the key and value: %q", pair)
+				}
+				rc.AtlantisExtraEnvVars[strings.TrimSpace(parts[0])] = strings.TrimSpace(parts[1])
+			}
 		case memberGroupsConfigKey:
 			if c.Value == "" {
 				continue
@@ -374,7 +400,7 @@ func (c reconcilerConfig) Validate() error {
 	}
 
 	if c.AtlantisNamespace == "" {
-		setMissing(namespaceConfigKey)
+		setMissing(atlantisNamespaceConfigKey)
 	}
 
 	if c.ClusterResourceName == "" {

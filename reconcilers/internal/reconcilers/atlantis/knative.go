@@ -99,12 +99,13 @@ func (r *reconciler) buildKnativeService(name, image string, resources *v1.Resou
 	// Is this slow? maybe, but this is more flexible and readable than doing all
 	// the Go structs by hand. Maybe it should be a Helm chart..
 	buf := new(bytes.Buffer)
-	if err := r.knativeServiceTemplate.Execute(buf, map[string]string{
+	if err := r.knativeServiceTemplate.Execute(buf, map[string]any{
 		"Name":          name,
 		"RepoAllowList": strings.Join(repoAllowList, ","),
 		"Image":         image,
 		"BaseDomain":    r.config.AtlantisBaseDomain,
 		"GithubAppId":   r.config.GithubAppId,
+		"ExtraEnvVars":  r.config.AtlantisExtraEnvVars,
 	}); err != nil {
 		return nil, fmt.Errorf("template service: %w", err)
 	}

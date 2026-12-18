@@ -11,6 +11,10 @@ spec:
     spec:
       containers:
       - env:
+        {{ range $key, $value := .ExtraEnvVars }}
+        - name: {{ $key }}
+          value: {{ $value }}
+        {{ end }}
         - name: ATLANTIS_ATLANTIS_URL
           value: https://{{ .Name }}.{{ .BaseDomain }}
         - name: ATLANTIS_DATA_DIR
