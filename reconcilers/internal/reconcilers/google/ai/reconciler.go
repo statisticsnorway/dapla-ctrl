@@ -46,6 +46,7 @@ const (
 	aiBudgetBillingAccountKey          = "ai_budget_billing_account"
 	aiBudgetNotificationChannelNameKey = "ai_budget_notification_channel_name"
 	aiBudgetDevelopersBillingGroupKey  = "ai_budget_developers_billing_group"
+	aiMonthlyBudgetPerDeveloperKey     = "ai_monthly_budget_per_developer"
 	groupSANameTemplateKey             = "group_sa_name_template"
 	allowlistKey                       = "team_allowlist"
 )
@@ -57,6 +58,7 @@ type reconciler struct {
 	AIBudgetThresholds            []float64
 	AIBudgetNotificationName      string
 	AIBudgetDeveloperBillingGroup string
+	AIMonthlyBudgetPerDeveloper   int64
 	GoogleServices                *google.Services
 	TeamAllowList                 []string
 }
@@ -72,6 +74,7 @@ func New(ctx context.Context, services *google.Services, opts ...optFunc) (recon
 
 	r.AIBudgetNotificationName = "Vertex AI budget notification channel"
 	r.AIBudgetDeveloperBillingGroup = "group:dapla-stat-developers@groups.ssb.no"
+	r.AIMonthlyBudgetPerDeveloper = 25
 	// For SAs in the test environment
 	r.GroupSANameTemplate = "developers@dapla-group-sa-t-57.iam.gserviceaccount.com"
 
@@ -122,6 +125,12 @@ func (r *reconciler) Configuration() *protoapi.NewReconciler {
 				Key:         aiBudgetDevelopersBillingGroupKey,
 				DisplayName: "AI Budget Developers Billing Group",
 				Description: "Group to send all notifications to (owners of the AI feature)",
+				Secret:      false,
+			},
+			{
+				Key:         aiMonthlyBudgetPerDeveloperKey,
+				DisplayName: "AI Monthly Budget Per Developer",
+				Description: "The monthly budget per developer in euros, as a positive whole number.",
 				Secret:      false,
 			},
 			{
@@ -372,6 +381,15 @@ func (r *reconciler) updateConfig(ctx context.Context, client *apiclient.APIClie
 			r.AIBudgetNotificationName = c.Value
 		case aiBudgetBillingAccountKey:
 			r.AIBudgetBillingAccount = c.Value
+		case aiMonthlyBudgetPerDeveloperKey:
+			value, err := strconv.ParseInt(c.Value, 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid int %q: %w", c.Value, err)
+			}
+			if value <= 0 {
+				return fmt.Errorf("value must be positive")
+			}
+			r.AIMonthlyBudgetPerDeveloper = value
 		case groupSANameTemplateKey:
 			r.GroupSANameTemplate = c.Value
 		case aiBudgetDevelopersBillingGroupKey:
@@ -419,8 +437,8 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return err
 	}
 
-	// (developers * 10) EUR per month
-	monthlyBudgetLimit := int64(len(teamDevelopers)) * 10
+	// (developers * budget per developer) EUR per month
+	monthlyBudgetLimit := int64(len(teamDevelopers)) * r.AIMonthlyBudgetPerDeveloper
 
 	budget := r.getAIBudget(daplaTeamSlug, strings.TrimPrefix(project.Name, "projects/"), monthlyBudgetLimit, notificationChannelNames)
 	if existingBudget == nil {
