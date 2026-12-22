@@ -29,6 +29,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/money"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -457,21 +458,26 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 }
 
 func budgetNeedsUpdate(existing, desired *budgetspb.Budget) bool {
-	existingLimit := existing.GetAmount().GetSpecifiedAmount().GetUnits()
-	desiredLimit := desired.GetAmount().GetSpecifiedAmount().GetUnits()
-	if existingLimit != desiredLimit {
-		return true
-	}
+	existing = proto.Clone(existing).(*budgetspb.Budget)
+	desired = proto.Clone(desired).(*budgetspb.Budget)
+
+	existing.Name = ""
+	existing.Etag = ""
+	desired.Name = ""
+	desired.Etag = ""
 
 	existingChannels := slices.Clone(existing.GetNotificationsRule().GetMonitoringNotificationChannels())
 	desiredChannels := slices.Clone(desired.GetNotificationsRule().GetMonitoringNotificationChannels())
 	slices.Sort(existingChannels)
 	slices.Sort(desiredChannels)
-	if !slices.Equal(existingChannels, desiredChannels) {
-		return true
+	if existing.NotificationsRule != nil {
+		existing.NotificationsRule.MonitoringNotificationChannels = existingChannels
+	}
+	if desired.NotificationsRule != nil {
+		desired.NotificationsRule.MonitoringNotificationChannels = desiredChannels
 	}
 
-	return false
+	return !proto.Equal(existing, desired)
 }
 
 func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectID string, budgetNotificationEmails []string) ([]string, error) {
