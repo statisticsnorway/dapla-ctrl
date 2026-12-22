@@ -457,26 +457,21 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 }
 
 func budgetNeedsUpdate(existing, desired *budgetspb.Budget) bool {
-	existing = proto.Clone(existing).(*budgetspb.Budget)
-	desired = proto.Clone(desired).(*budgetspb.Budget)
+	return !proto.Equal(normalizeBudget(existing), normalizeBudget(desired))
+}
 
-	existing.Name = ""
-	existing.Etag = ""
-	desired.Name = ""
-	desired.Etag = ""
+func normalizeBudget(budget *budgetspb.Budget) *budgetspb.Budget {
+	budget = proto.Clone(budget).(*budgetspb.Budget)
+	budget.Name = ""
+	budget.Etag = ""
 
-	existingChannels := slices.Clone(existing.GetNotificationsRule().GetMonitoringNotificationChannels())
-	desiredChannels := slices.Clone(desired.GetNotificationsRule().GetMonitoringNotificationChannels())
-	slices.Sort(existingChannels)
-	slices.Sort(desiredChannels)
-	if existing.NotificationsRule != nil {
-		existing.NotificationsRule.MonitoringNotificationChannels = existingChannels
-	}
-	if desired.NotificationsRule != nil {
-		desired.NotificationsRule.MonitoringNotificationChannels = desiredChannels
+	if budget.NotificationsRule != nil {
+		channels := slices.Clone(budget.NotificationsRule.MonitoringNotificationChannels)
+		slices.Sort(channels)
+		budget.NotificationsRule.MonitoringNotificationChannels = channels
 	}
 
-	return !proto.Equal(existing, desired)
+	return budget
 }
 
 func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectID string, budgetNotificationEmails []string) ([]string, error) {
@@ -540,7 +535,6 @@ func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, 
 
 	return channelNames, nil
 }
-
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {
 	// NOTE: ListBudgets API is flaky so we have some retry logic
