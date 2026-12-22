@@ -457,12 +457,14 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 }
 
 func budgetNeedsUpdate(existing, desired *budgetspb.Budget) bool {
-	if existing.Amount.GetSpecifiedAmount().Units != desired.Amount.GetSpecifiedAmount().Units {
+	existingLimit := existing.GetAmount().GetSpecifiedAmount().GetUnits()
+	desiredLimit := desired.GetAmount().GetSpecifiedAmount().GetUnits()
+	if existingLimit != desiredLimit {
 		return true
 	}
 
-	existingChannels := slices.Clone(existing.NotificationsRule.MonitoringNotificationChannels)
-	desiredChannels := slices.Clone(desired.NotificationsRule.MonitoringNotificationChannels)
+	existingChannels := slices.Clone(existing.GetNotificationsRule().GetMonitoringNotificationChannels())
+	desiredChannels := slices.Clone(desired.GetNotificationsRule().GetMonitoringNotificationChannels())
 	slices.Sort(existingChannels)
 	slices.Sort(desiredChannels)
 	if !slices.Equal(existingChannels, desiredChannels) {
