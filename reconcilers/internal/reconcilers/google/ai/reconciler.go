@@ -25,7 +25,6 @@ import (
 	"github.com/statisticsnorway/dapla-ctrl/reconcilers/internal/google"
 	"github.com/statisticsnorway/dapla-ctrl/reconcilers/internal/reconcilers"
 
-	"google.golang.org/api/iterator"
 	"google.golang.org/genproto/googleapis/type/money"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -542,21 +541,6 @@ func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, 
 	return channelNames, nil
 }
 
-// Get existing notification channels for the given emails
-func getExistingAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectName string, emails []string) ([]*monitoringpb.NotificationChannel, error) {
-	channels := make([]*monitoringpb.NotificationChannel, 0, len(emails))
-	for _, email := range emails {
-		filter := fmt.Sprintf(`type = "%s" AND labels.%s = "%s"`, aiBudgetNotificationType, aiBudgetNotificationLabel, email)
-		channel, err := ncClient.ListNotificationChannels(ctx, &monitoringpb.ListNotificationChannelsRequest{Name: projectName, Filter: filter}).Next()
-		if err == iterator.Done {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("list AI budget notification channels for %q: %w", projectName, err)
-		}
-		channels = append(channels, channel)
-	}
-	return channels, nil
-}
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {
 	// NOTE: ListBudgets API is flaky so we have some retry logic
