@@ -438,6 +438,10 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return nil
 	}
 
+	if !budgetNeedsUpdate(existingBudget, budget) {
+		return nil
+	}
+
 	budget.Name = existingBudget.Name
 	budget.Etag = existingBudget.Etag
 	_, err = services.CloudBudget.UpdateBudget(ctx, &budgetspb.UpdateBudgetRequest{
@@ -450,6 +454,22 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return fmt.Errorf("update AI budget %q: %w", existingBudget.Name, err)
 	}
 	return nil
+}
+
+func budgetNeedsUpdate(existing, desired *budgetspb.Budget) bool {
+	if existing.Amount.GetSpecifiedAmount().Units != desired.Amount.GetSpecifiedAmount().Units {
+		return true
+	}
+
+	existingChannels := slices.Clone(existing.NotificationsRule.MonitoringNotificationChannels)
+	desiredChannels := slices.Clone(desired.NotificationsRule.MonitoringNotificationChannels)
+	slices.Sort(existingChannels)
+	slices.Sort(desiredChannels)
+	if !slices.Equal(existingChannels, desiredChannels) {
+		return true
+	}
+
+	return false
 }
 
 func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectID string, budgetNotificationEmails []string) ([]string, error) {
