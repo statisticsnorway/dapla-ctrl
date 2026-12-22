@@ -233,11 +233,6 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		budgetNotificationEmails = append(budgetNotificationEmails, aiBudgetNotificationEmails...)
 	}
 
-	notificationChannels, err := getExistingAIBudgetNotificationChannels(ctx, r.GoogleServices.NotificationChannel, "projects/"+projectID, budgetNotificationEmails)
-	if err != nil {
-		return err
-	}
-
 	if vertexAIEnabled != aiFeatureIsEnabled {
 		if err := reconcileVertexAIAPI(ctx, r.GoogleServices.ServiceUsage, projectID, aiFeatureIsEnabled); err != nil {
 			return err
@@ -250,14 +245,8 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		}
 	}
 
-	budgetExists := budget != nil
-	allNotificationChannelsExist := len(notificationChannels) == len(budgetNotificationEmails)
-	// Run the reconciler if 'budgetExists', 'allNotificationChannelsExist' and 'aiFeatureIsEnabled' aren't all equal
-	needToBeReconciled := !(budgetExists == aiFeatureIsEnabled && allNotificationChannelsExist == aiFeatureIsEnabled)
-	if needToBeReconciled {
-		if err := r.reconcileAIBudget(ctx, client, r.GoogleServices, daplaTeam.Slug, projectID, budget, budgetNotificationEmails, aiFeatureIsEnabled); err != nil {
-			return err
-		}
+	if err := r.reconcileAIBudget(ctx, client, r.GoogleServices, daplaTeam.Slug, projectID, budget, budgetNotificationEmails, aiFeatureIsEnabled); err != nil {
+		return err
 	}
 
 	return nil
