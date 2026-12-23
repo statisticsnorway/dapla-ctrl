@@ -25,10 +25,10 @@ import (
 	"github.com/statisticsnorway/dapla-ctrl/reconcilers/internal/google"
 	"github.com/statisticsnorway/dapla-ctrl/reconcilers/internal/reconcilers"
 
-	"google.golang.org/api/iterator"
 	"google.golang.org/genproto/googleapis/type/money"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
@@ -233,11 +233,6 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		budgetNotificationEmails = append(budgetNotificationEmails, aiBudgetNotificationEmails...)
 	}
 
-	notificationChannels, err := getExistingAIBudgetNotificationChannels(ctx, r.GoogleServices.NotificationChannel, "projects/"+projectID, budgetNotificationEmails)
-	if err != nil {
-		return err
-	}
-
 	if vertexAIEnabled != aiFeatureIsEnabled {
 		if err := reconcileVertexAIAPI(ctx, r.GoogleServices.ServiceUsage, projectID, aiFeatureIsEnabled); err != nil {
 			return err
@@ -250,14 +245,8 @@ func (r *reconciler) Reconcile(ctx context.Context, client *apiclient.APIClient,
 		}
 	}
 
-	budgetExists := budget != nil
-	allNotificationChannelsExist := len(notificationChannels) == len(budgetNotificationEmails)
-	// Run the reconciler if 'budgetExists', 'allNotificationChannelsExist' and 'aiFeatureIsEnabled' aren't all equal
-	needToBeReconciled := !(budgetExists == aiFeatureIsEnabled && allNotificationChannelsExist == aiFeatureIsEnabled)
-	if needToBeReconciled {
-		if err := r.reconcileAIBudget(ctx, client, r.GoogleServices, daplaTeam.Slug, projectID, budget, budgetNotificationEmails, aiFeatureIsEnabled); err != nil {
-			return err
-		}
+	if err := r.reconcileAIBudget(ctx, client, r.GoogleServices, daplaTeam.Slug, projectID, budget, budgetNotificationEmails, aiFeatureIsEnabled); err != nil {
+		return err
 	}
 
 	return nil
@@ -449,6 +438,10 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return nil
 	}
 
+	if !budgetNeedsUpdate(existingBudget, budget) {
+		return nil
+	}
+
 	budget.Name = existingBudget.Name
 	budget.Etag = existingBudget.Etag
 	_, err = services.CloudBudget.UpdateBudget(ctx, &budgetspb.UpdateBudgetRequest{
@@ -461,6 +454,24 @@ func (r *reconciler) reconcileAIBudget(ctx context.Context, client *apiclient.AP
 		return fmt.Errorf("update AI budget %q: %w", existingBudget.Name, err)
 	}
 	return nil
+}
+
+func budgetNeedsUpdate(existing, desired *budgetspb.Budget) bool {
+	return !proto.Equal(normalizeBudget(existing), normalizeBudget(desired))
+}
+
+func normalizeBudget(budget *budgetspb.Budget) *budgetspb.Budget {
+	budget = proto.Clone(budget).(*budgetspb.Budget)
+	budget.Name = ""
+	budget.Etag = ""
+
+	if budget.NotificationsRule != nil {
+		channels := slices.Clone(budget.NotificationsRule.MonitoringNotificationChannels)
+		slices.Sort(channels)
+		budget.NotificationsRule.MonitoringNotificationChannels = channels
+	}
+
+	return budget
 }
 
 func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectID string, budgetNotificationEmails []string) ([]string, error) {
@@ -523,22 +534,6 @@ func (r *reconciler) reconcileAIBudgetNotificationChannels(ctx context.Context, 
 	}
 
 	return channelNames, nil
-}
-
-// Get existing notification channels for the given emails
-func getExistingAIBudgetNotificationChannels(ctx context.Context, ncClient *monitoring.NotificationChannelClient, projectName string, emails []string) ([]*monitoringpb.NotificationChannel, error) {
-	channels := make([]*monitoringpb.NotificationChannel, 0, len(emails))
-	for _, email := range emails {
-		filter := fmt.Sprintf(`type = "%s" AND labels.%s = "%s"`, aiBudgetNotificationType, aiBudgetNotificationLabel, email)
-		channel, err := ncClient.ListNotificationChannels(ctx, &monitoringpb.ListNotificationChannelsRequest{Name: projectName, Filter: filter}).Next()
-		if err == iterator.Done {
-			continue
-		} else if err != nil {
-			return nil, fmt.Errorf("list AI budget notification channels for %q: %w", projectName, err)
-		}
-		channels = append(channels, channel)
-	}
-	return channels, nil
 }
 
 func (r *reconciler) getExistingAIBudget(ctx context.Context, budgetClient *budgets.BudgetClient, projectId, displayName string) (*budgetspb.Budget, error) {

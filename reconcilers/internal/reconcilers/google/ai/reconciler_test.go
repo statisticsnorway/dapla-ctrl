@@ -123,6 +123,26 @@ func TestGetAIBudget(t *testing.T) {
 	}
 }
 
+func TestBudgetNeedsUpdate(t *testing.T) {
+	r := &reconciler{AIBudgetThresholds: []float64{0.5, 0.9, 1}}
+	desired := r.getAIBudget("my-team", "12345", 100, []string{"channels/one", "channels/two"})
+
+	existing := r.getAIBudget("my-team", "12345", 100, []string{"channels/one", "channels/two"})
+	if budgetNeedsUpdate(existing, desired) {
+		t.Fatal("identical budget does not need an update")
+	}
+
+	existing = r.getAIBudget("my-team", "12345", 200, []string{"channels/one", "channels/two"})
+	if !budgetNeedsUpdate(existing, desired) {
+		t.Fatal("monthly budget limit change needs an update")
+	}
+
+	existing = r.getAIBudget("my-team", "12345", 100, []string{"channels/three"})
+	if !budgetNeedsUpdate(existing, desired) {
+		t.Fatal("budget notification channels change needs an update")
+	}
+}
+
 func TestGetStandardProjectID(t *testing.T) {
 	server := &fakeGoogleServer{projects: []*resourcemanagerpb.Project{
 		{ProjectId: "unrelated-t-123"},
